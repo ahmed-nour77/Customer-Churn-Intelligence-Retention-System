@@ -1,22 +1,67 @@
 # Customer Churn Intelligence & Retention System
 
-End-to-end churn analytics and prediction for a subscription business: a relational database,
-SQL analysis, data cleaning with automated validation, EDA, time-aware feature engineering,
-seven classification models, an interactive Dash dashboard, MLflow experiment tracking,
-a FastAPI prediction service, and a business report.
+**DEPI (Digital Egypt Pioneers Initiative) · Track: AI & Data Science · Capstone project**
 
-![Dashboard](reports/figures/dashboard_overview.png)
+A subscription streaming company loses customers without knowing who is about to leave or why.
+This project predicts which active subscribers will cancel in the **next 90 days**, explains the
+reasons behind each prediction, and gives the retention team a ranked list to act on, through a
+dashboard, a REST API and a website.
 
-## Business problem
+It covers the full data-science workflow: a relational SQL database, SQL analysis, data cleaning with
+automated validation, exploratory analysis, time-aware feature engineering, seven classification
+models, MLflow experiment tracking, a FastAPI service, a Dash dashboard and the RetainLens website.
 
-A subscription video-streaming company is losing customers but does not know **who** is likely to
-leave or **why**. This project answers:
+![Project infographic](infographic/infographic.png)
 
-1. Which customer characteristics and behaviors are linked to churn?
-2. Which **active** customers are most likely to cancel in the **next 90 days**?
-3. Where should the retention team spend its budget?
+| | |
+|---|---|
+| Presentation | [presentation/](presentation/) |
+| Infographic | [infographic/infographic.png](infographic/infographic.png) |
+| Business report | [reports/final_report.md](reports/final_report.md) |
+| Data dictionary | [docs/data_dictionary.md](docs/data_dictionary.md) |
 
-Full write-up for stakeholders: **[reports/final_report.md](reports/final_report.md)**
+## Team and work split
+
+The work follows the project pipeline: each member owned one complete stage, from code to
+explanation, and handed its output to the next stage.
+
+| # | Member | Stage | Main files |
+|---|---|---|---|
+| 1 | **Ahmed Nour ELdin** | Data & SQL | `sql/schema.sql`, `src/generate_data.py`, `sql/analysis_queries.sql`, `src/run_sql.py`, `docs/data_dictionary.md` |
+| 2 | **Youssef Mohamed El-Desouki** | Cleaning & EDA | `src/cleaning.py`, `notebooks/01_cleaning.ipynb`, `notebooks/02_eda.ipynb`, `reports/figures/` |
+| 3 | **Mohamed Ibrahim Mahmoud El-Mawafi** | Machine learning | `src/features.py`, `src/train.py`, `notebooks/03_modeling.ipynb`, `outputs/model_comparison.csv` |
+| 4 | **Youssef Ahmed Yahya Ahmed** | Product & serving | `src/track_mlflow.py`, `api/`, `dashboard/`, `web/index.html` |
+
+### 1. Ahmed Nour ELdin: Data & SQL
+- Designed the relational database: five tables (customers, subscriptions, transactions,
+  support tickets, monthly usage) linked by `customer_id`, with keys and indexes.
+- Built the month-by-month data generator for 20,000 customers (fixed seed, reproducible), including a
+  3-5 month warning period before cancellation, two business events, and deliberate data-quality problems.
+- Wrote 18 SQL analysis queries (CTEs, window functions, cohort and event analysis) and the shared
+  `v_customer_status` view, and documented every column in the data dictionary.
+
+### 2. Youssef Mohamed El-Desouki: Cleaning & EDA
+- Found and fixed the data problems: impossible or missing ages (median by customer type plus a flag),
+  inconsistent labels, duplicate payments, missing amounts, cancellations that end before they start,
+  and negative support hours.
+- Wrote 13 automatic validation checks that stop the pipeline if anything breaks; saved the clean tables
+  back to the database.
+- Ran the exploratory analysis: churn by contract, plan, segment and tenure, the effect of the price
+  increase and the outage, and the key finding that viewing collapses 3-5 months before customers cancel.
+
+### 3. Mohamed Ibrahim Mahmoud El-Mawafi: Machine learning
+- Built quarterly customer snapshots with 34 features and a 90-day churn label, using only data
+  available on the snapshot date (no leakage), with a time-based train / validation / test split.
+- Trained, tuned and compared seven models: Logistic Regression, KNN, Decision Tree, SVM,
+  Random Forest, Gradient Boosting and XGBoost. Chose XGBoost on validation PR-AUC.
+- Set the decision threshold, created High / Medium / Low risk tiers and per-customer reasons, and
+  estimated the business impact of a model-targeted retention campaign.
+
+### 4. Youssef Ahmed Yahya Ahmed: Product & serving
+- Logged every experiment in MLflow and registered the winning model as `churn-model@champion`.
+- Built the FastAPI service (input validation, single and batch prediction, at-risk lists, model info).
+- Built the Dash dashboard (overview, segments and retention, at-risk customers, model tabs) and the
+  RetainLens website, where anyone can enter a customer's details and see whether they will stay or leave.
 
 ## Key results
 
@@ -70,6 +115,19 @@ Accuracy is shown next to the "always stays" baseline because only ~9% of custom
 - **Actionable output.** Each at-risk customer comes with plain-language reasons
   (e.g. "Monthly contract, Several tickets, Failed payment") for the retention conversation.
 
+## RetainLens website
+
+```bash
+python -m uvicorn api.main:app --port 8765
+```
+Then open http://127.0.0.1:8765
+
+Fill in a customer's contract, plan, viewing, support tickets and payments, press **Predict**, and
+get **Will stay** or **Will leave** with the chance of cancelling in the next 90 days and the main
+reasons. Two example buttons load a loyal customer and one who is drifting away.
+
+![RetainLens](reports/figures/retainlens.png)
+
 ## Dashboard
 
 `python dashboard/app.py` then open http://127.0.0.1:8050
@@ -85,21 +143,6 @@ All tabs react to the filter bar (customer type, region, channel, contract, plan
 
 ![At-risk customers](reports/figures/dashboard_at_risk.png)
 
-## Web app: Churn Console
-
-`python -m uvicorn api.main:app` then open http://127.0.0.1:8000
-
-A website served by the same FastAPI service, with no extra dependencies:
-
-| Page | What you can do |
-|---|---|
-| Simulator | load any active customer by ID (or start from an example profile), change contract, plan, viewing, support tickets or payments, and watch the churn probability update instantly; see which actions would lower the risk the most |
-| At-risk customers | browse the High / Medium / Low tiers with reasons, search by name, open any customer in the simulator |
-| Insights | headline numbers, the monthly churn trend with business events, churn by contract, segment, tenure and channel |
-| Model | accuracy against the "nobody churns" baseline, the full model comparison, and what the model looks at |
-
-![Churn Console](reports/figures/web_simulator.png)
-
 ## Experiment tracking and model serving
 
 **MLflow** - every model run is logged with its hyperparameters, validation and test metrics,
@@ -114,7 +157,7 @@ mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5000     # http://127.0
 **FastAPI** - a prediction service with automatic input validation and interactive docs.
 
 ```bash
-python -m uvicorn api.main:app                                     # http://127.0.0.1:8000/docs
+python -m uvicorn api.main:app --port 8765                         # http://127.0.0.1:8765/docs
 ```
 
 | Endpoint | What it returns |
@@ -156,22 +199,26 @@ churn-retention-system/
 │   ├── service.py           prediction logic
 │   └── main.py              FastAPI app (also serves the website)
 ├── web/
-│   └── index.html           Churn Console website (simulator, at-risk list, insights, model)
+│   └── index.html           RetainLens website (enter a customer, get stay / leave)
 ├── models/                  trained model (joblib)
 ├── outputs/                 SQL results, model comparison, predictions, feature importance
 ├── reports/
 │   ├── final_report.md      business report
 │   └── figures/             all charts and screenshots
-└── docs/
-    ├── problem_definition.md
-    └── data_dictionary.md
+├── docs/
+│   └── data_dictionary.md
+├── presentation/            project presentation (PowerPoint)
+└── infographic/             one-slide project infographic
 ```
 
 ## How to run
 
-Requires Python 3.11-3.13.
+Requires Python 3.11-3.13 (developed on 3.13, Windows).
 
 ```bash
+git clone https://github.com/ahmed-nour77/Customer-Churn-Intelligence-Retention-System.git
+cd Customer-Churn-Intelligence-Retention-System
+
 python -m venv venv
 venv\Scripts\activate            # Windows  (macOS/Linux: source venv/bin/activate)
 pip install -r requirements.txt
@@ -183,11 +230,30 @@ python src/features.py           # 4. snapshot features -> data/processed/model/
 python src/train.py              # 5. train + compare   -> models/, outputs/predictions.csv
 python src/track_mlflow.py       # 6. MLflow tracking + model registry
 python dashboard/app.py          # 7. dashboard         -> http://127.0.0.1:8050
-python -m uvicorn api.main:app   # 8. website + API     -> http://127.0.0.1:8000 (docs at /docs)
+python -m uvicorn api.main:app --port 8765   # 8. website + API -> http://127.0.0.1:8765 (docs at /docs)
 ```
 
-Run the notebooks in `notebooks/` (in order) for the full explanations and charts.
-Everything is reproducible: the data generator uses a fixed seed.
+Run the notebooks in `notebooks/` in order for the full explanations and charts.
+Everything is reproducible: the data generator uses a fixed seed. The trained model is already in
+`models/`, so the website can run right after `pip install` (step 8), without steps 1-7.
+
+## Libraries used
+
+| Library | Used for |
+|---|---|
+| pandas, NumPy | data loading, cleaning and feature engineering |
+| SQLite, SQLAlchemy | relational database and SQL queries from Python |
+| Faker | realistic customer names in the generated data |
+| scikit-learn | preprocessing pipelines, six of the seven models, metrics, calibration |
+| XGBoost | the chosen model |
+| Matplotlib, Seaborn | charts in the notebooks and the report |
+| Plotly, Dash, Dash Bootstrap Components | the interactive dashboard |
+| MLflow | experiment tracking and model registry |
+| FastAPI, Uvicorn, Pydantic | the prediction API and the website server |
+| joblib | saving and loading the trained model |
+| Jupyter | the three analysis notebooks |
+
+All versions are in `requirements.txt`.
 
 ## Limitations
 
@@ -196,8 +262,3 @@ Everything is reproducible: the data generator uses a fixed seed.
   models reach about 80% accuracy on the public IBM Telco churn dataset, which has no usage history.
 - Business-impact numbers rely on assumed offer cost and success rate; a controlled pilot would
   measure the real effect.
-
-## Tech stack
-
-Python, SQLite / SQL, pandas, NumPy, scikit-learn, XGBoost, SciPy, Matplotlib, Plotly Dash,
-MLflow, FastAPI, Jupyter.

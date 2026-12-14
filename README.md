@@ -85,6 +85,21 @@ All tabs react to the filter bar (customer type, region, channel, contract, plan
 
 ![At-risk customers](reports/figures/dashboard_at_risk.png)
 
+## Web app: Churn Console
+
+`python -m uvicorn api.main:app` then open http://127.0.0.1:8000
+
+A website served by the same FastAPI service, with no extra dependencies:
+
+| Page | What you can do |
+|---|---|
+| Simulator | load any active customer by ID (or start from an example profile), change contract, plan, viewing, support tickets or payments, and watch the churn probability update instantly; see which actions would lower the risk the most |
+| At-risk customers | browse the High / Medium / Low tiers with reasons, search by name, open any customer in the simulator |
+| Insights | headline numbers, the monthly churn trend with business events, churn by contract, segment, tenure and channel |
+| Model | accuracy against the "nobody churns" baseline, the full model comparison, and what the model looks at |
+
+![Churn Console](reports/figures/web_simulator.png)
+
 ## Experiment tracking and model serving
 
 **MLflow** - every model run is logged with its hyperparameters, validation and test metrics,
@@ -139,7 +154,9 @@ churn-retention-system/
 ├── api/
 │   ├── schemas.py           request / response models
 │   ├── service.py           prediction logic
-│   └── main.py              FastAPI app
+│   └── main.py              FastAPI app (also serves the website)
+├── web/
+│   └── index.html           Churn Console website (simulator, at-risk list, insights, model)
 ├── models/                  trained model (joblib)
 ├── outputs/                 SQL results, model comparison, predictions, feature importance
 ├── reports/
@@ -166,7 +183,7 @@ python src/features.py           # 4. snapshot features -> data/processed/model/
 python src/train.py              # 5. train + compare   -> models/, outputs/predictions.csv
 python src/track_mlflow.py       # 6. MLflow tracking + model registry
 python dashboard/app.py          # 7. dashboard         -> http://127.0.0.1:8050
-python -m uvicorn api.main:app   # 8. API               -> http://127.0.0.1:8000/docs
+python -m uvicorn api.main:app   # 8. website + API     -> http://127.0.0.1:8000 (docs at /docs)
 ```
 
 Run the notebooks in `notebooks/` (in order) for the full explanations and charts.

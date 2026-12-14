@@ -24,6 +24,8 @@ MODEL_PATH = ROOT / "models" / "churn_model.joblib"
 SCORING_PATH = ROOT / "data" / "processed" / "model" / "scoring.csv"
 CUSTOMERS_PATH = ROOT / "data" / "processed" / "customers.csv"
 MLFLOW_DB = ROOT / "mlflow.db"
+OUTPUTS = ROOT / "outputs"
+TEST_PATH = ROOT / "data" / "processed" / "model" / "test.csv"
 
 
 class ChurnService:
@@ -43,11 +45,18 @@ class ChurnService:
             self.pipeline = bundle["pipeline"]
             self.source = f"joblib: {MODEL_PATH.relative_to(ROOT).as_posix()}"
 
-        # today's active customers (latest snapshot), for lookups by customer_id
-        self.current = pd.read_csv(SCORING_PATH).set_index("customer_id")
-        names = pd.read_csv(CUSTOMERS_PATH, usecols=["customer_id", "full_name"]).set_index("customer_id")
-        self.names = names["full_name"]
-        self.current_scored = self._score(self.current).sort_values("churn_probability", ascending=False)
+        # today's active customers (latest snapshot), for lookups by customer_id.
+        # Optional: on a server that only has the model, the prediction form still works.
+        if SCORING_PATH.exists():
+            self.current = pd.read_csv(SCORING_PATH).set_index("customer_id")
+            self.current_scored = self._score(self.current).sort_values("churn_probability", ascending=False)
+        else:
+            self.current = pd.DataFrame(columns=FEATURES)
+            self.current_scored = pd.DataFrame(columns=["churn_probability", "will_churn", "risk_tier", "reasons"])
+        if CUSTOMERS_PATH.exists():
+            self.names = pd.read_csv(CUSTOMERS_PATH, usecols=["customer_id", "full_name"]).set_index("customer_id")["full_name"]
+        else:
+            self.names = pd.Series(dtype=str)
 
     # ------------------------------------------------------------ core
     def _tier(self, p):
@@ -92,6 +101,65 @@ class ChurnService:
         if tier:
             s = s[s["risk_tier"] == tier]
         return self._records(s.head(limit))
+
+    def features_of(self, customer_id: str):
+        """The 34 model features of an active customer as of today (to prefill the simulator)."""
+        cid = customer_id.strip().upper()
+        if cid not in self.current.index:
+            return None
+        row = self.current.loc[cid, FEATURES]
+        feats = {k: (None if pd.isna(v) else (v.item() if hasattr(v, "item") else v)) for k, v in row.items()}
+        return {"customer": self.customer(cid), "features": feats}
+
+    def insights(self):
+        """Headline numbers and chart data for the website (computed once, then cached)."""
+        if getattr(self, "_insights", None) is None:
+            import datastore as ds
+            d = ds.load()
+            c, usage = d["customers"], d["usage"]
+            k = ds.kpis(c, usage)
+            trend = ds.monthly_trend(c, usage)
+            by = {}
+            for col in ["contract_type", "customer_type", "plan_type", "acquisition_channel"]:
+                g = ds.churn_by(c, col)
+                by[col] = [{"group": str(r[col]), "rate": round(float(r["rate"]), 4),
+                            "customers": int(r["customers"])} for _, r in g.iterrows()]
+            tb = ds.tenure_buckets(c)
+            tiers = self.current_scored["risk_tier"].value_counts()
+            self._insights = {
+                "kpis": {"customers": int(k["customers"]), "active": int(k["active"]),
+                         "churned": int(k["churned"]), "churn_rate": round(float(k["churn_rate"]), 4),
+                         "active_mrr": round(float(k["active_mrr"]), 0)},
+                "trend": [{"month": r["month"], "rate": round(float(r["rate"]), 4)} for _, r in trend.iterrows()],
+                "events": [{"start": a, "end": b, "label": l} for a, b, l in ds.EVENTS],
+                "by": by,
+                "tenure": [{"group": str(r["tenure"]), "rate": round(float(r["rate"]), 4),
+                            "customers": int(r["customers"])} for _, r in tb.iterrows()],
+                "risk_tiers": {t: int(tiers.get(t, 0)) for t in ["High", "Medium", "Low"]},
+            }
+        return self._insights
+
+    def model_report(self):
+        """Model comparison, baseline accuracy and feature importance for the website."""
+        report = {"model_name": self.model_name, "decision_threshold": self.threshold, "models": [],
+                  "baseline_accuracy": None, "importance": []}
+        comp_path = OUTPUTS / "model_comparison.csv"
+        if comp_path.exists():
+            comp = pd.read_csv(comp_path)
+            cols = ["model", "valid_pr_auc", "test_pr_auc", "test_roc_auc", "test_accuracy",
+                    "test_precision", "test_recall", "test_recall_top10"]
+            comp = comp[[c for c in cols if c in comp.columns]]
+            report["models"] = [{k: (round(float(v), 4) if k != "model" else v) for k, v in r.items()}
+                                for r in comp.to_dict("records")]
+        if TEST_PATH.exists():
+            y = pd.read_csv(TEST_PATH, usecols=["churn_90d"])["churn_90d"]
+            report["baseline_accuracy"] = round(float(1 - y.mean()), 4)
+        imp_path = OUTPUTS / "feature_importance.csv"
+        if imp_path.exists():
+            imp = pd.read_csv(imp_path).head(12)
+            report["importance"] = [{"feature": r["feature"], "importance": round(float(r["importance"]), 4)}
+                                    for _, r in imp.iterrows()]
+        return report
 
     def info(self):
         return {"model_name": self.model_name, "source": self.source, "decision_threshold": self.threshold,

@@ -3,7 +3,7 @@ Churn Prediction API (FastAPI).
 
 Run from the project root:
     python -m uvicorn api.main:app
-then open http://127.0.0.1:8000/docs to try every endpoint in the browser.
+then open http://127.0.0.1:8000 for the website, or http://127.0.0.1:8000/docs for the API docs.
 
 To serve the model registered in MLflow instead of the joblib file (Windows CMD):
     set MODEL_SOURCE=mlflow
@@ -14,8 +14,9 @@ from pathlib import Path
 from typing import Literal, Optional
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse
 
+WEB = Path(__file__).resolve().parents[1] / "web" / "index.html"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from schemas import CustomerFeatures, ModelInfo, Prediction  # noqa: E402
 from service import ChurnService  # noqa: E402
@@ -37,7 +38,22 @@ app = FastAPI(
 
 @app.get("/", include_in_schema=False)
 def home():
+    """The website (web/index.html). Falls back to the API docs if it is missing."""
+    if WEB.exists():
+        return FileResponse(WEB)
     return RedirectResponse("/docs")
+
+
+@app.get("/insights", tags=["Website"])
+def insights():
+    """Headline numbers and chart data from the analysis."""
+    return svc.insights()
+
+
+@app.get("/model/report", tags=["Website"])
+def model_report():
+    """Model comparison, baseline accuracy and the features the model relies on."""
+    return svc.model_report()
 
 
 @app.get("/health", tags=["System"])
@@ -57,6 +73,16 @@ def at_risk_customers(
 ):
     """Active customers sorted from highest to lowest churn probability."""
     return svc.at_risk(tier, limit)
+
+
+@app.get("/customers/{customer_id}/features", tags=["Customers"])
+def customer_features(customer_id: str):
+    """The 34 features of an active customer as of today, plus their prediction."""
+    result = svc.features_of(customer_id)
+    if result is None:
+        raise HTTPException(status_code=404,
+                            detail=f"{customer_id} is not an active customer (unknown ID or already churned)")
+    return result
 
 
 @app.get("/customers/{customer_id}", response_model=Prediction, tags=["Customers"])
